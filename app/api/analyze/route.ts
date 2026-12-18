@@ -2,6 +2,7 @@ import { generateObject } from "ai";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { getModel } from "@/lib/ai/provider";
+import { dateEvidence, falseFutureDateClaims } from "@/lib/ai/date-claims";
 import {
   ATSResultSchema,
   CURRENT_DATE_PLACEHOLDER,
@@ -78,11 +79,13 @@ function buildUserPrompt(resumeText: string, jobDescription?: string): string {
   ].join("\n");
 }
 
-async function scoreResume(prompt: string, timeZone?: string): Promise<Response> {
+async function scoreResume(resumeText: string, jobDescription?: string, timeZone?: string): Promise<Response> {
   const model = getModel();
   const currentDate = currentDateYYYYMM(timeZone);
   const system = systemPromptWithCurrentDate(currentDate);
-  const datedPrompt = `${prompt}\n\nDATE CHECK: The current month is ${currentDate}. Dates in ${currentDate} are current, not future. A year-only date of ${currentDate.slice(0, 4)} is not future. Only report a future date if an explicit resume date is later than ${currentDate}.`;
+  const evidence = dateEvidence(resumeText, currentDate);
+  const datedPrompt = `${buildUserPrompt(resumeText, jobDescription)}\n\nDATE CHECK: The current month is ${currentDate}. Dates in ${currentDate} are current, not future. A year-only date of ${currentDate.slice(0, 4)} is not future. Only report a future date if an explicit resume date is later than ${currentDate}.${evidence ? `\nVerified resume dates: ${evidence}.` : ""}`;
+  let correction = "";
 
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -90,10 +93,15 @@ async function scoreResume(prompt: string, timeZone?: string): Promise<Response>
         model,
         schema: ATSResultSchema,
         system,
-        prompt: datedPrompt,
+        prompt: datedPrompt + correction,
         maxOutputTokens: 4096,
         maxRetries: 0,
       });
+      const falseDates = falseFutureDateClaims(object, currentDate);
+      if (falseDates.length > 0) {
+        correction = `\n\nCORRECTION REQUIRED: Your previous analysis incorrectly called ${falseDates.join(", ")} future. These dates are no later than ${currentDate}. Regenerate the entire result without that error and recalculate affected scores.`;
+        continue;
+      }
       return NextResponse.json(object);
     } catch (error) {
       console.error(`Analyze attempt ${attempt + 1} failed:`, error);
@@ -101,7 +109,7 @@ async function scoreResume(prompt: string, timeZone?: string): Promise<Response>
   }
 
   return NextResponse.json(
-    { success: false, error: "AI analysis could not produce a complete result. Please try again." },
+    { success: false, error: correction ? "AI analysis misread a resume date. Please try again." : "AI analysis could not produce a complete result. Please try again." },
     { status: 502 },
   );
 }
@@ -138,10 +146,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   const extractedTextField = formData.get("extractedText");
   if (typeof extractedTextField === "string" && extractedTextField.trim().length > 0) {
     try {
-      return await scoreResume(
-        buildUserPrompt(extractedTextField, jobDescription),
-        timeZone,
-      );
+      return await scoreResume(extractedTextField, jobDescription, timeZone);
     } catch (err) {
       console.error("Analyze error:", err);
       return NextResponse.json(
@@ -193,7 +198,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   }
 
   try {
-    return await scoreResume(buildUserPrompt(extractedText, jobDescription), timeZone);
+    return await scoreResume(extractedText, jobDescription, timeZone);
   } catch (err) {
     console.error("Analyze error:", err);
     return NextResponse.json(
