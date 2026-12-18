@@ -10,7 +10,7 @@ export const ATSResultSchema = z.object({
       passed: z.boolean(),
       detail: z.string(),
     }),
-  ),
+  ).length(9),
   strengths: z.array(z.string()),
   weaknesses: z.array(z.string()),
   suggestions: z.array(
@@ -222,7 +222,7 @@ A missing requirement is a gap, not a reason to invent or recommend falsely addi
 6. DATE HANDLING
 ==================================================
 
-Use {{CURRENT_DATE}} as the only current date.
+Use {{CURRENT_DATE}} as the only current date. Compare dates as year and month, not as strings or isolated year numbers.
 
 "Present", "Current", "Now", and "Ongoing" resolve to {{CURRENT_DATE}}.
 
@@ -245,9 +245,15 @@ Evaluate:
 - overlaps
 - consistency
 
+For each dated work or education entry, read the start and end dates before scoring.
+Compare all explicit dates with {{CURRENT_DATE}}. A start later than its end, or an unexplained future work date, is a concrete date error. A future graduation date may be valid when clearly marked as expected.
+Do not assume a gap or overlap from year-only dates when the months are unknown. Do not treat a normal career gap as an error by itself.
+When dates materially affect chronology or credibility, state the specific evidence in Criterion 3's detail (or Criterion 4 for education), and include a matching weakness and actionable suggestion. Do not silently ignore date problems.
+
 Year-only dates are less precise but should only become a meaningful weakness when they materially reduce clarity around chronology, tenure, or gaps.
 
 Future dates after {{CURRENT_DATE}} are invalid unless clearly explained.
+The current month is NOT in the future. A year-only date in the current year is NOT evidence of a future date. A month in the current year is future only if its month number is greater than the current month number. Flag a future date only when you can point to an explicit later date in the resume; do not infer one from "Present" or an undated entry.
 
 ==================================================
 7. CONTENT CRITERIA
@@ -303,6 +309,8 @@ Evaluate:
 - clarity of ownership
 - technical context
 - progression
+
+Date accuracy and understandable chronology are required parts of this criterion. Reflect material date errors in its score and detail.
 
 This criterion is NOT only a formatting check.
 

@@ -15,5 +15,5 @@ export function getModel(): LanguageModel {
   }
 
   const google = createGoogleGenerativeAI({ apiKey });
-  return google(process.env.AI_MODEL ?? "gemini-2.0-flash");
+  return google(process.env.AI_MODEL ?? "gemini-3.5-flash-lite");
 }

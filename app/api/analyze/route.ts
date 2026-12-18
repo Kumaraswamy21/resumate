@@ -1,4 +1,4 @@
-import { streamObject } from "ai";
+import { generateObject } from "ai";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { getModel } from "@/lib/ai/provider";
@@ -14,18 +14,30 @@ import {
 } from "@/lib/validators/upload";
 
 export const runtime = "nodejs";
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 const MAX_JOB_DESCRIPTION_CHARS = 8000;
 
-function currentDateYYYYMM(): string {
+function currentDateYYYYMM(timeZone?: string): string {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: timeZone || "UTC",
+      year: "numeric",
+      month: "2-digit",
+    }).formatToParts(new Date());
+    const year = parts.find((part) => part.type === "year")?.value;
+    const month = parts.find((part) => part.type === "month")?.value;
+    if (year && month) return `${year}-${month}`;
+  } catch {
+    // Invalid browser timezone: use UTC below.
+  }
   return new Date().toISOString().slice(0, 7);
 }
 
-function systemPromptWithCurrentDate(): string {
+function systemPromptWithCurrentDate(currentDate: string): string {
   return SYSTEM_PROMPT.replaceAll(
     CURRENT_DATE_PLACEHOLDER,
-    currentDateYYYYMM(),
+    currentDate,
   );
 }
 
@@ -66,14 +78,32 @@ function buildUserPrompt(resumeText: string, jobDescription?: string): string {
   ].join("\n");
 }
 
-function streamScore(prompt: string): Response {
-  const result = streamObject({
-    model: getModel(),
-    schema: ATSResultSchema,
-    system: systemPromptWithCurrentDate(),
-    prompt,
-  });
-  return result.toTextStreamResponse();
+async function scoreResume(prompt: string, timeZone?: string): Promise<Response> {
+  const model = getModel();
+  const currentDate = currentDateYYYYMM(timeZone);
+  const system = systemPromptWithCurrentDate(currentDate);
+  const datedPrompt = `${prompt}\n\nDATE CHECK: The current month is ${currentDate}. Dates in ${currentDate} are current, not future. A year-only date of ${currentDate.slice(0, 4)} is not future. Only report a future date if an explicit resume date is later than ${currentDate}.`;
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const { object } = await generateObject({
+        model,
+        schema: ATSResultSchema,
+        system,
+        prompt: datedPrompt,
+        maxOutputTokens: 4096,
+        maxRetries: 0,
+      });
+      return NextResponse.json(object);
+    } catch (error) {
+      console.error(`Analyze attempt ${attempt + 1} failed:`, error);
+    }
+  }
+
+  return NextResponse.json(
+    { success: false, error: "AI analysis could not produce a complete result. Please try again." },
+    { status: 502 },
+  );
 }
 
 export async function POST(req: NextRequest): Promise<Response> {
@@ -97,17 +127,23 @@ export async function POST(req: NextRequest): Promise<Response> {
     );
   }
   const jobDescription = jobDescriptionResult.value;
+  const timeZoneField = formData.get("timeZone");
+  const timeZone =
+    typeof timeZoneField === "string" && timeZoneField.length <= 100
+      ? timeZoneField
+      : undefined;
 
   // Alternate path for the result page: score already-extracted text.
-  // Primary path below follows the file → extract → streamObject flow.
+  // Primary path below extracts text from the uploaded file before scoring.
   const extractedTextField = formData.get("extractedText");
   if (typeof extractedTextField === "string" && extractedTextField.trim().length > 0) {
     try {
-      return streamScore(
+      return await scoreResume(
         buildUserPrompt(extractedTextField, jobDescription),
+        timeZone,
       );
     } catch (err) {
-      console.error("Analyze stream error:", err);
+      console.error("Analyze error:", err);
       return NextResponse.json(
         { success: false, error: "Failed to start AI analysis." },
         { status: 500 },
@@ -157,9 +193,9 @@ export async function POST(req: NextRequest): Promise<Response> {
   }
 
   try {
-    return streamScore(buildUserPrompt(extractedText, jobDescription));
+    return await scoreResume(buildUserPrompt(extractedText, jobDescription), timeZone);
   } catch (err) {
-    console.error("Analyze stream error:", err);
+    console.error("Analyze error:", err);
     return NextResponse.json(
       { success: false, error: "Failed to start AI analysis." },
       { status: 500 },

@@ -1,6 +1,5 @@
 "use client";
 
-import { parsePartialJson } from "ai";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -103,12 +102,6 @@ function contextualSentence(score: number): string {
     return "Your resume passes basic ATS filters but has room to improve.";
   }
   return "Your resume needs significant improvements to pass most ATS filters.";
-}
-
-function isPartialObject(
-  value: unknown,
-): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function ScoreGauge({ score }: { score: number }) {
@@ -398,6 +391,7 @@ export default function ResultPage() {
       try {
         const formData = new FormData();
         formData.append("extractedText", extractedText!);
+        formData.append("timeZone", Intl.DateTimeFormat().resolvedOptions().timeZone);
         if (jobDescription) {
           formData.append("jobDescription", jobDescription);
         }
@@ -419,50 +413,10 @@ export default function ResultPage() {
           return;
         }
 
-        if (!response.body) {
-          if (!cancelled) setError("Empty response from analysis service.");
-          return;
-        }
-
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let accumulated = "";
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          accumulated += decoder.decode(value, { stream: true });
-
-          const partial = await parsePartialJson(accumulated);
-          if (
-            (partial.state === "successful-parse" ||
-              partial.state === "repaired-parse") &&
-            isPartialObject(partial.value) &&
-            "atsScore" in partial.value &&
-            typeof partial.value.atsScore === "number" &&
-            !Number.isNaN(partial.value.atsScore)
-          ) {
-            if (!cancelled) {
-              setAtsScore(Math.round(partial.value.atsScore));
-            }
-          }
-        }
-
-        const finalPartial = await parsePartialJson(accumulated);
-        if (
-          finalPartial.state !== "successful-parse" &&
-          finalPartial.state !== "repaired-parse"
-        ) {
-          if (!cancelled) {
-            setError("Could not parse the analysis response. Please try again.");
-          }
-          return;
-        }
-
-        const validated = ATSResultSchema.safeParse(finalPartial.value);
+        const validated = ATSResultSchema.safeParse(await response.json());
         if (!validated.success) {
           if (!cancelled) {
-            setError("Analysis returned an incomplete result. Please try again.");
+            setError("Analysis service returned an invalid result. Please try again.");
           }
           return;
         }
