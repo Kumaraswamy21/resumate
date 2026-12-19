@@ -45,7 +45,6 @@ function readStoredSession(): StoredSessionPayload | null {
 
 export default function ResultPage() {
   const router = useRouter();
-  const idempotencyKey = useRef<string | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [session, setSession] = useState<StoredSessionPayload | null>(null);
   const [result, setResult] = useState<AnalysisResult | null>(null);
@@ -71,45 +70,27 @@ export default function ResultPage() {
 
   useEffect(() => {
     if (extractedText === undefined || correction) return;
+    const resumeText = extractedText;
 
     const controller = new AbortController();
     const { signal } = controller;
 
-    async function pollAnalysis() {
+    async function runAnalysis() {
       try {
-        let id = sessionStorage.getItem("analysis_job_id");
-        if (!id) {
-          setStage("Starting analysis…");
-          idempotencyKey.current ??= globalThis.crypto?.randomUUID?.() ?? null;
-          const created = await fetch("/api/jobs", {
-            method: "POST",
-            signal,
-            headers: {
-              "Content-Type": "application/json",
-              ...(idempotencyKey.current ? { "Idempotency-Key": idempotencyKey.current } : {}),
-            },
-            body: JSON.stringify({ resumeText: extractedText, jobDescription, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
-          });
-          const createdBody = await created.json() as { id?: string; error?: string };
-          if (signal.aborted) return;
-          if (!created.ok || !createdBody.id) throw new Error(createdBody.error ?? "Could not start analysis.");
-          id = createdBody.id;
-          sessionStorage.setItem("analysis_job_id", id);
-        }
-        while (!signal.aborted) {
-          const response = await fetch(`/api/jobs/${encodeURIComponent(id)}`, { cache: "no-store", signal });
-          const body = await response.json() as { status?: string; error?: string; result?: unknown };
-          if (signal.aborted) return;
-          if (!response.ok || body.status === "failed") throw new Error(body.error ?? "Analysis failed.");
-          if (body.status === "completed") {
-            const validated = AnalysisResultSchema.safeParse(body.result);
-            if (!validated.success) throw new Error("Analysis service returned an invalid result.");
-            setResult(validated.data);
-            return;
-          }
-          setStage(body.status === "queued" ? "Waiting to start…" : "Scoring your resume…");
-          await new Promise((resolve) => setTimeout(resolve, 1500));
-        }
+        sessionStorage.removeItem("analysis_job_id");
+        setStage("Analyzing your résumé…");
+        const formData = new FormData();
+        formData.set("extractedText", resumeText);
+        if (jobDescription) formData.set("jobDescription", jobDescription);
+        formData.set("timeZone", Intl.DateTimeFormat().resolvedOptions().timeZone);
+
+        const response = await fetch("/api/analyze", { method: "POST", body: formData, signal });
+        const body = await response.json() as { error?: string };
+        if (signal.aborted) return;
+        if (!response.ok) throw new Error(body.error ?? "Analysis failed.");
+        const validated = AnalysisResultSchema.safeParse(body);
+        if (!validated.success) throw new Error("Analysis service returned an invalid result.");
+        setResult(validated.data);
       } catch (err) {
         if (!signal.aborted) {
           setError(err instanceof Error ? err.message : "Network error while analyzing.");
@@ -117,13 +98,12 @@ export default function ResultPage() {
       }
     }
 
-    void pollAnalysis();
+    void runAnalysis();
     return () => controller.abort();
   }, [correction, extractedText, jobDescription, retryKey]);
 
   function prepareAnalysis() {
     sessionStorage.removeItem("analysis_job_id");
-    idempotencyKey.current = null;
     setStage("Preparing analysis…");
     setError(null);
     setResult(null);

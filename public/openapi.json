@@ -3,7 +3,7 @@
   "info": {
     "title": "Resumate Analysis API",
     "version": "1.0.0",
-    "description": "Résumé review with cited feedback. Host behind authenticated access and rate limits. Job IDs are private bearer credentials."
+    "description": "Résumé review with cited feedback. Host behind authenticated access and rate limits. Use the synchronous analyze endpoint on Vercel/serverless deployments; process-local job endpoints are deprecated."
   },
   "servers": [
     {
@@ -146,7 +146,9 @@
     "/api/jobs": {
       "post": {
         "operationId": "createAnalysisJob",
-        "summary": "Start analysis of extracted résumé text",
+        "summary": "Deprecated: use /api/analyze on Vercel or serverless hosts",
+        "description": "This endpoint stores jobs in process memory and is only reliable on a single-process self-hosted server.",
+        "deprecated": true,
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -253,7 +255,9 @@
     "/api/jobs/{id}": {
       "get": {
         "operationId": "getAnalysisJob",
-        "summary": "Read a job using its private ID",
+        "summary": "Deprecated: job state is process-local",
+        "description": "Job IDs are not durable across Vercel instances or deployments. Use /api/analyze for a completed response.",
+        "deprecated": true,
         "parameters": [
           {
             "name": "id",
