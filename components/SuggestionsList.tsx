@@ -1,4 +1,4 @@
-import type { ATSResult } from "@/lib/ai/prompt";
+import type { ATSResult } from "@/lib/analysis/contract";
 
 type SuggestionsListProps = {
   suggestions: ATSResult["suggestions"];

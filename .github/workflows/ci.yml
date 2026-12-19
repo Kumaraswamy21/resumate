@@ -10,13 +10,9 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
-  AI_MODEL: ${{ secrets.AI_MODEL || 'gemini-2.0-flash' }}
-
 jobs:
   validate:
-    name: Lint, type-check, and build
+    name: Validate standalone production build
     runs-on: ubuntu-latest
 
     steps:
@@ -26,7 +22,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version-file: .node-version
           cache: npm
 
       - name: Install dependencies
@@ -37,6 +33,15 @@ jobs:
 
       - name: Type check
         run: npm run type-check
+
+      - name: Scoring and prompt regression checks
+        run: npm run test:scoring
+
+      - name: Golden file and scoring regression checks
+        run: npm run test:golden
+
+      - name: Validate evaluation fixtures
+        run: npm run evaluate -- --check-fixtures
 
       - name: Build
         run: npm run build

@@ -3,60 +3,27 @@
 @tailwind utilities;
 
 :root {
-  --background-start: #eef4ff;
-  --background-mid: #f8fafc;
-  --background-end: #e8f0fe;
-  --foreground: #0f172a;
-  --muted: #475569;
-  --surface: rgba(255, 255, 255, 0.82);
-  --ring: #2563eb;
-}
-
-html {
-  scroll-behavior: smooth;
+  color-scheme: light;
 }
 
 body {
-  color: var(--foreground);
-  background:
-    radial-gradient(ellipse 80% 50% at 10% -10%, #dbeafe 0%, transparent 55%),
-    radial-gradient(ellipse 70% 45% at 100% 0%, #e0e7ff 0%, transparent 50%),
-    linear-gradient(165deg, var(--background-start), var(--background-mid) 45%, var(--background-end));
-  background-attachment: fixed;
-  min-height: 100vh;
-  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  @apply bg-canvas text-ink;
 }
 
-a:focus-visible,
-button:focus-visible,
-input:focus-visible,
-[tabindex]:focus-visible {
-  outline: 2px solid var(--ring);
+:where(a, button, input, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid theme(colors.action);
   outline-offset: 2px;
 }
 
 .skip-link {
-  position: absolute;
-  left: 1rem;
-  top: -100%;
-  z-index: 50;
-  border-radius: 0.5rem;
-  background: #2563eb;
-  color: white;
-  padding: 0.5rem 1rem;
-  font-size: 0.875rem;
-  font-weight: 600;
+  @apply absolute -top-full left-4 z-50 rounded-lg bg-action px-4 py-2.5 text-sm font-semibold text-white;
 }
 
 .skip-link:focus {
-  top: 1rem;
+  @apply top-4;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
-
   *,
   *::before,
   *::after {
@@ -66,8 +33,56 @@ input:focus-visible,
   }
 }
 
-@layer utilities {
-  .text-balance {
-    text-wrap: balance;
+@layer components {
+  .page-frame {
+    @apply mx-auto w-full max-w-[75rem] px-5 sm:px-8 lg:px-10;
+  }
+
+  .surface {
+    @apply rounded-2xl border border-line bg-white;
+    box-shadow: 0 1px 2px rgb(33 28 48 / 4%);
+  }
+
+  .button-primary {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-action px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-action-hover disabled:cursor-not-allowed disabled:bg-[#ede8f4] disabled:text-[#746884];
+  }
+
+  .button-secondary {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-line bg-white px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:border-[#cfc0e8] hover:bg-mist;
+  }
+
+  .text-field {
+    @apply block w-full resize-y rounded-lg border border-line bg-canvas px-3.5 py-3 text-base leading-relaxed text-ink placeholder:text-muted focus:border-action focus:bg-white disabled:opacity-60 sm:text-sm;
+  }
+
+  .brand-mark {
+    @apply grid h-9 w-9 shrink-0 place-items-center rounded-[11px] bg-action text-white;
+  }
+
+  .brand-mark > span {
+    @apply relative h-[17px] w-[13px] rounded-[3px] border-[1.5px] border-current;
+  }
+
+  .brand-mark > span::after {
+    content: "";
+    @apply absolute left-[2px] top-[4px] h-px w-[6px] rounded-full bg-current;
+    box-shadow: 0 3px currentColor, 0 6px currentColor;
+  }
+
+  .disclosure-indicator {
+    @apply relative inline-grid h-5 w-5 shrink-0 place-items-center text-action;
+  }
+
+  .disclosure-indicator::before {
+    content: "";
+    @apply mb-1 h-[7px] w-[7px] rotate-45 border-b-[1.5px] border-r-[1.5px] border-current transition-transform;
+  }
+
+  details[open] > summary .disclosure-indicator::before {
+    @apply mb-0 mt-1 rotate-[225deg];
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
   }
 }

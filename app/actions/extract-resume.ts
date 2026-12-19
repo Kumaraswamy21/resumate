@@ -1,8 +1,8 @@
 "use server";
 
-import { extractText } from "@/lib/parser";
+import { extractCached } from "@/lib/parser/cache";
 import {
-  UploadSchema,
+  inferUploadType, UploadSchema,
   type AllowedMimeType,
 } from "@/lib/validators/upload";
 
@@ -12,6 +12,7 @@ export type ExtractResumeResult =
       extractedText: string;
       charCount: number;
       wordCount: number;
+      extractionWarnings: string[];
     }
   | {
       success: false;
@@ -36,7 +37,7 @@ export async function extractResumeAction(
   }
 
   const parsed = UploadSchema.safeParse({
-    mimeType: file.type,
+    mimeType: inferUploadType(file),
     sizeBytes: file.size,
   });
 
@@ -45,18 +46,19 @@ export async function extractResumeAction(
       success: false,
       error:
         parsed.error.issues[0]?.message ??
-        "Invalid file. Upload a PDF or DOCX under 5MB.",
+        "Invalid file. Upload a PDF, DOCX, ODT, RTF, TXT, PNG, or JPEG under 10 MB.",
     };
   }
 
   try {
     const buffer = Buffer.from(await file.arrayBuffer());
     const mimeType = parsed.data.mimeType as AllowedMimeType;
-    const extractedText = await extractText(buffer, mimeType);
+    const { text: extractedText, warnings: extractionWarnings } = await extractCached(buffer, mimeType);
 
     return {
       success: true,
       extractedText,
+      extractionWarnings,
       charCount: extractedText.length,
       wordCount: wordCount(extractedText),
     };

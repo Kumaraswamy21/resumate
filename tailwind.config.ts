@@ -6,13 +6,18 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        action: "#2563EB",
-        "action-hover": "#1D4ED8",
-        danger: "#DC2626",
+        ink: "#211c30",
+        muted: "#625c70",
+        line: "#e6e0eb",
+        canvas: "#faf9fc",
+        mist: "#f2edfb",
+        action: "#5634b9",
+        "action-hover": "#442691",
+        danger: "#b4233d",
         success: "#16A34A",
       },
       fontFamily: {
-        sans: ["Inter", ...defaultTheme.fontFamily.sans],
+        sans: ["var(--font-geist)", ...defaultTheme.fontFamily.sans],
       },
     },
   },

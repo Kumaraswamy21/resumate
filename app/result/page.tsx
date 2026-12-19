@@ -3,72 +3,18 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { AnalysisReport, DocumentChecks, ParseabilityScore } from "@/components/AnalysisReport";
 import { ErrorBanner } from "@/components/ErrorBanner";
-import { ATSResultSchema, type ATSResult } from "@/lib/ai/prompt";
-
-type StoredAtsResult = {
-  extractedText: string;
-  charCount?: number;
-  wordCount?: number;
-  jobDescription?: string;
-};
+import { ResumeTextEditor } from "@/components/ResumeTextEditor";
+import { currentDateYYYYMM } from "@/lib/ai/date-claims";
+import { MAX_RESUME_CHARS } from "@/lib/analysis/limits";
+import { AnalysisResultSchema, inspectResumeText, type AnalysisResult } from "@/lib/analysis/result";
 
 type StoredSessionPayload = {
   extractedText: string;
   jobDescription?: string;
+  extractionWarnings?: string[];
 };
-
-const GAUGE_CIRCUMFERENCE = 502.65;
-const GAUGE_RADIUS = 80;
-const GAUGE_CENTER = { x: 100, y: 100 };
-
-type ScoreBand = {
-  label: string;
-  arcClass: string;
-  textClass: string;
-  barClass: string;
-};
-
-function getScoreBand(score: number): ScoreBand {
-  if (score >= 90) {
-    return {
-      label: "Excellent",
-      arcClass: "stroke-emerald-500",
-      textClass: "text-emerald-700",
-      barClass: "bg-emerald-500",
-    };
-  }
-  if (score >= 75) {
-    return {
-      label: "Good",
-      arcClass: "stroke-green-600",
-      textClass: "text-green-700",
-      barClass: "bg-green-600",
-    };
-  }
-  if (score >= 60) {
-    return {
-      label: "Acceptable",
-      arcClass: "stroke-yellow-500",
-      textClass: "text-yellow-700",
-      barClass: "bg-yellow-500",
-    };
-  }
-  if (score >= 40) {
-    return {
-      label: "Poor",
-      arcClass: "stroke-orange-500",
-      textClass: "text-orange-700",
-      barClass: "bg-orange-500",
-    };
-  }
-  return {
-    label: "Failing",
-    arcClass: "stroke-red-600",
-    textClass: "text-red-700",
-    barClass: "bg-red-600",
-  };
-}
 
 function readStoredSession(): StoredSessionPayload | null {
   try {
@@ -76,8 +22,8 @@ function readStoredSession(): StoredSessionPayload | null {
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object") return null;
-    const stored = parsed as StoredAtsResult;
-    if (typeof stored.extractedText !== "string" || stored.extractedText.length === 0) {
+    const stored = parsed as Partial<StoredSessionPayload>;
+    if (typeof stored.extractedText !== "string") {
       return null;
     }
     const jobDescription =
@@ -88,438 +34,176 @@ function readStoredSession(): StoredSessionPayload | null {
     return {
       extractedText: stored.extractedText,
       jobDescription,
+      extractionWarnings: Array.isArray(stored.extractionWarnings)
+        ? stored.extractionWarnings.filter((warning) => typeof warning === "string")
+        : undefined,
     };
   } catch {
     return null;
   }
 }
 
-function contextualSentence(score: number): string {
-  if (score >= 75) {
-    return "Your resume is well optimised for ATS systems.";
-  }
-  if (score >= 50) {
-    return "Your resume passes basic ATS filters but has room to improve.";
-  }
-  return "Your resume needs significant improvements to pass most ATS filters.";
-}
-
-function ScoreGauge({ score }: { score: number }) {
-  const clamped = Math.max(0, Math.min(100, score));
-  const band = getScoreBand(clamped);
-  const offset = GAUGE_CIRCUMFERENCE * (1 - clamped / 100);
-
-  return (
-    <div className="flex w-full justify-center">
-      <div
-        role="progressbar"
-        aria-valuenow={clamped}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-label={`ATS score ${clamped} out of 100, ${band.label}`}
-        className="relative w-full max-w-xs"
-      >
-        <svg viewBox="0 0 200 100" className="h-auto w-full" aria-hidden="true">
-          <path
-            d={`M ${GAUGE_CENTER.x - GAUGE_RADIUS} ${GAUGE_CENTER.y} A ${GAUGE_RADIUS} ${GAUGE_RADIUS} 0 0 1 ${GAUGE_CENTER.x + GAUGE_RADIUS} ${GAUGE_CENTER.y}`}
-            fill="none"
-            stroke="#E2E8F0"
-            strokeWidth="12"
-            strokeLinecap="round"
-          />
-          <path
-            d={`M ${GAUGE_CENTER.x - GAUGE_RADIUS} ${GAUGE_CENTER.y} A ${GAUGE_RADIUS} ${GAUGE_RADIUS} 0 0 1 ${GAUGE_CENTER.x + GAUGE_RADIUS} ${GAUGE_CENTER.y}`}
-            fill="none"
-            className={band.arcClass}
-            strokeWidth="12"
-            strokeLinecap="round"
-            strokeDasharray={`${GAUGE_CIRCUMFERENCE / 2} ${GAUGE_CIRCUMFERENCE / 2}`}
-            strokeDashoffset={offset / 2}
-            pathLength={GAUGE_CIRCUMFERENCE / 2}
-          />
-        </svg>
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center pb-1 text-center">
-          <span className="text-4xl font-bold tabular-nums text-slate-900">
-            {clamped}
-          </span>
-          <span className={`text-sm font-semibold ${band.textClass}`}>
-            {band.label}
-          </span>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function CriteriaBreakdown({
-  criteria,
-}: {
-  criteria: ATSResult["criteria"];
-}) {
-  const sorted = [...criteria].sort((a, b) => a.score - b.score);
-
-  return (
-    <section aria-labelledby="criteria-heading" className="space-y-4 text-left">
-      <h2 id="criteria-heading" className="text-lg font-semibold text-slate-900">
-        Criteria Breakdown
-      </h2>
-      <ul className="space-y-5">
-        {sorted.map((row) => {
-          const band = getScoreBand(row.score);
-          return (
-            <li key={row.name} className="space-y-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-bold text-slate-900">{row.name}</span>
-                <span className="inline-flex rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-slate-700">
-                  {Math.round(row.weight * 100)}%
-                </span>
-                <span className={`text-xs font-semibold ${band.textClass}`}>
-                  {band.label}
-                </span>
-              </div>
-              <div
-                className="h-2.5 w-full overflow-hidden rounded-full bg-slate-200"
-                role="progressbar"
-                aria-valuenow={row.score}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-label={`${row.name}: ${row.score} out of 100, ${band.label}`}
-              >
-                <div
-                  className={`h-full rounded-full transition-all ${band.barClass}`}
-                  style={{ width: `${row.score}%` }}
-                />
-              </div>
-              <p
-                className="cursor-help text-sm leading-relaxed text-slate-600"
-                title={row.detail}
-              >
-                {row.detail}
-              </p>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
-
-function StrengthsWeaknessesGrid({
-  strengths,
-  weaknesses,
-}: {
-  strengths: string[];
-  weaknesses: string[];
-}) {
-  return (
-    <section
-      aria-labelledby="sw-heading"
-      className="grid grid-cols-1 gap-6 text-left md:grid-cols-2"
-    >
-      <h2 id="sw-heading" className="sr-only">
-        Strengths and weaknesses
-      </h2>
-
-      <div className="space-y-3 rounded-xl border border-green-200 bg-green-50/40 p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-base font-semibold text-slate-900">
-            ✅ Strengths
-          </h3>
-          <span className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-green-700 ring-1 ring-green-200">
-            {strengths.length}
-          </span>
-        </div>
-        {strengths.length > 0 ? (
-          <ul className="flex flex-wrap gap-2">
-            {strengths.map((item) => (
-              <li
-                key={item}
-                className="rounded-full border border-green-200 bg-green-50 px-3 py-1.5 text-sm font-medium text-green-800"
-              >
-                {item}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-sm text-slate-600">No strengths identified.</p>
-        )}
-      </div>
-
-      <div className="space-y-3 rounded-xl border border-red-200 bg-red-50/40 p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-base font-semibold text-slate-900">
-            🚨 Weaknesses
-          </h3>
-          <span className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-red-700 ring-1 ring-red-200">
-            {weaknesses.length}
-          </span>
-        </div>
-        {weaknesses.length > 0 ? (
-          <ul className="flex flex-wrap gap-2">
-            {weaknesses.map((item) => (
-              <li
-                key={item}
-                className="rounded-full border border-red-200 bg-red-50 px-3 py-1.5 text-sm font-medium text-red-800"
-              >
-                {item}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-sm text-slate-600">No weaknesses identified.</p>
-        )}
-      </div>
-    </section>
-  );
-}
-
-function SuggestionsPanel({
-  suggestions,
-}: {
-  suggestions: ATSResult["suggestions"];
-}) {
-  const groups = [
-    {
-      key: "high" as const,
-      title: "High Priority",
-      empty: "No high-priority suggestions.",
-      containerClass: "border-red-200 bg-red-50/50",
-      badgeClass: "bg-red-100 text-red-800",
-    },
-    {
-      key: "medium" as const,
-      title: "Medium Priority",
-      empty: "No medium-priority suggestions.",
-      containerClass: "border-amber-200 bg-amber-50/50",
-      badgeClass: "bg-amber-100 text-amber-800",
-    },
-    {
-      key: "low" as const,
-      title: "Low Priority",
-      empty: "No low-priority suggestions.",
-      containerClass: "border-slate-200 bg-slate-50",
-      badgeClass: "bg-slate-200 text-slate-700",
-    },
-  ];
-
-  return (
-    <section aria-labelledby="suggestions-heading" className="space-y-4 text-left">
-      <h2
-        id="suggestions-heading"
-        className="text-lg font-semibold text-slate-900"
-      >
-        Suggestions
-      </h2>
-      <div className="space-y-4">
-        {groups.map((group) => {
-          const items = suggestions.filter(
-            (item) => item.priority === group.key,
-          );
-
-          return (
-            <div
-              key={group.key}
-              className={`rounded-xl border p-4 ${group.containerClass}`}
-            >
-              <h3 className="mb-3 text-sm font-bold uppercase tracking-wide text-slate-900">
-                {group.title}
-              </h3>
-              {items.length > 0 ? (
-                <ul className="space-y-3">
-                  {items.map((item) => (
-                    <li
-                      key={`${group.key}-${item.area}-${item.action}`}
-                      className="rounded-lg border border-white/70 bg-white/80 p-3 shadow-sm"
-                    >
-                      <span
-                        className={`mb-2 inline-flex rounded-md px-2 py-0.5 text-xs font-semibold ${group.badgeClass}`}
-                      >
-                        {item.area}
-                      </span>
-                      <p className="text-sm leading-relaxed text-slate-800">
-                        {item.action}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-sm text-slate-600">{group.empty}</p>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
 export default function ResultPage() {
   const router = useRouter();
-  const [extractedText, setExtractedText] = useState<string | null>(null);
-  const [jobDescription, setJobDescription] = useState<string | undefined>();
-  const [atsScore, setAtsScore] = useState<number | null>(null);
-  const [result, setResult] = useState<ATSResult | null>(null);
-  const [isStreaming, setIsStreaming] = useState(false);
+  const idempotencyKey = useRef<string | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const [session, setSession] = useState<StoredSessionPayload | null>(null);
+  const [result, setResult] = useState<AnalysisResult | null>(null);
+  const [stage, setStage] = useState("Preparing analysis…");
   const [error, setError] = useState<string | null>(null);
-  const [ready, setReady] = useState(false);
-  const startedRef = useRef(false);
+  const [retryKey, setRetryKey] = useState(0);
+  const extractedText = session?.extractedText;
+  const jobDescription = session?.jobDescription;
+  const correction = extractedText === undefined ? undefined
+    : extractedText.length > MAX_RESUME_CHARS ? "This file produced more text than the analysis can read. Shorten it below or upload a shorter resume."
+    : !extractedText.trim() ? "No readable text was found. Paste your resume text below or try another file."
+    : undefined;
+  const isAnalyzing = !correction && !error && !result;
 
   useEffect(() => {
     const stored = readStoredSession();
     if (!stored) {
-      sessionStorage.removeItem("ats_result");
       router.replace("/");
       return;
     }
-    setExtractedText(stored.extractedText);
-    setJobDescription(stored.jobDescription);
-    setReady(true);
+    setSession(stored);
   }, [router]);
 
   useEffect(() => {
-    if (!ready || !extractedText || startedRef.current) return;
-    startedRef.current = true;
+    if (extractedText === undefined || correction) return;
 
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
 
-    async function streamAnalysis() {
-      setIsStreaming(true);
-      setError(null);
-      setAtsScore(null);
-      setResult(null);
-
+    async function pollAnalysis() {
       try {
-        const formData = new FormData();
-        formData.append("extractedText", extractedText!);
-        formData.append("timeZone", Intl.DateTimeFormat().resolvedOptions().timeZone);
-        if (jobDescription) {
-          formData.append("jobDescription", jobDescription);
+        let id = sessionStorage.getItem("analysis_job_id");
+        if (!id) {
+          setStage("Starting analysis…");
+          idempotencyKey.current ??= globalThis.crypto?.randomUUID?.() ?? null;
+          const created = await fetch("/api/jobs", {
+            method: "POST",
+            signal,
+            headers: {
+              "Content-Type": "application/json",
+              ...(idempotencyKey.current ? { "Idempotency-Key": idempotencyKey.current } : {}),
+            },
+            body: JSON.stringify({ resumeText: extractedText, jobDescription, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
+          });
+          const createdBody = await created.json() as { id?: string; error?: string };
+          if (signal.aborted) return;
+          if (!created.ok || !createdBody.id) throw new Error(createdBody.error ?? "Could not start analysis.");
+          id = createdBody.id;
+          sessionStorage.setItem("analysis_job_id", id);
         }
-
-        const response = await fetch("/api/analyze", {
-          method: "POST",
-          body: formData,
-        });
-
-        if (!response.ok) {
-          let message = "Could not analyze this resume. Please try again.";
-          try {
-            const data = (await response.json()) as { error?: string };
-            if (data.error) message = data.error;
-          } catch {
-            // ignore JSON parse failure on error bodies
+        while (!signal.aborted) {
+          const response = await fetch(`/api/jobs/${encodeURIComponent(id)}`, { cache: "no-store", signal });
+          const body = await response.json() as { status?: string; error?: string; result?: unknown };
+          if (signal.aborted) return;
+          if (!response.ok || body.status === "failed") throw new Error(body.error ?? "Analysis failed.");
+          if (body.status === "completed") {
+            const validated = AnalysisResultSchema.safeParse(body.result);
+            if (!validated.success) throw new Error("Analysis service returned an invalid result.");
+            setResult(validated.data);
+            return;
           }
-          if (!cancelled) setError(message);
-          return;
+          setStage(body.status === "queued" ? "Waiting to start…" : "Scoring your resume…");
+          await new Promise((resolve) => setTimeout(resolve, 1500));
         }
-
-        const validated = ATSResultSchema.safeParse(await response.json());
-        if (!validated.success) {
-          if (!cancelled) {
-            setError("Analysis service returned an invalid result. Please try again.");
-          }
-          return;
+      } catch (err) {
+        if (!signal.aborted) {
+          setError(err instanceof Error ? err.message : "Network error while analyzing.");
         }
-
-        if (!cancelled) {
-          setAtsScore(validated.data.atsScore);
-          setResult(validated.data);
-        }
-      } catch {
-        if (!cancelled) {
-          setError("Network error while analyzing. Check your connection.");
-        }
-      } finally {
-        if (!cancelled) setIsStreaming(false);
       }
     }
 
-    void streamAnalysis();
+    void pollAnalysis();
+    return () => controller.abort();
+  }, [correction, extractedText, jobDescription, retryKey]);
 
-    return () => {
-      cancelled = true;
-    };
-  }, [ready, extractedText, jobDescription]);
+  function prepareAnalysis() {
+    sessionStorage.removeItem("analysis_job_id");
+    idempotencyKey.current = null;
+    setStage("Preparing analysis…");
+    setError(null);
+    setResult(null);
+    headingRef.current?.focus();
+  }
+
+  function retryAnalysis() {
+    prepareAnalysis();
+    setRetryKey((value) => value + 1);
+  }
+
+  function analyzeUpdatedText(text: string) {
+    const updatedSession = { ...session, extractedText: text };
+    sessionStorage.setItem("ats_result", JSON.stringify(updatedSession));
+    prepareAnalysis();
+    setSession(updatedSession);
+  }
 
   function handleBack() {
     sessionStorage.removeItem("ats_result");
+    sessionStorage.removeItem("analysis_job_id");
   }
 
-  if (!ready || !extractedText) {
-    return (
-      <div className="mx-auto max-w-4xl px-4 py-16 text-center text-slate-600">
-        Loading results…
-      </div>
-    );
-  }
+  const localReview = error && extractedText !== undefined
+    ? inspectResumeText(extractedText, currentDateYYYYMM(Intl.DateTimeFormat().resolvedOptions().timeZone))
+    : null;
+  const textEditor = extractedText === undefined ? null : (
+    <ResumeTextEditor text={extractedText} correction={correction} onAnalyze={analyzeUpdatedText} />
+  );
 
   return (
-    <div className="mx-auto max-w-4xl space-y-8 px-4 py-10">
-      {error ? (
-        <div className="space-y-4">
-          <ErrorBanner message={error} onDismiss={() => setError(null)} />
-          <Link
-            href="/"
-            onClick={handleBack}
-            className="inline-flex text-sm font-semibold text-action underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-          >
-            Return home
-          </Link>
+    <div className="space-y-6 py-9 sm:py-12">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 ref={headingRef} tabIndex={-1} className="w-fit rounded-md text-[clamp(2rem,5vw,3.2rem)] font-semibold leading-none tracking-[-0.055em]">
+            Your résumé review
+          </h1>
+          {result ? <p className="mt-3 text-sm text-muted">Scores are estimates based on the résumé text{jobDescription ? " and job description" : ""}.</p> : null}
         </div>
-      ) : null}
-
-      {!error ? (
-        <div className="rounded-2xl border border-slate-200/80 bg-white/80 p-6 shadow-sm backdrop-blur-sm sm:p-8">
-          <div className="flex flex-col items-center gap-6">
-            {atsScore !== null ? <ScoreGauge score={atsScore} /> : null}
-
-            {isStreaming ? (
-              <div
-                className="flex flex-col items-center gap-3 text-slate-600"
-                role="status"
-                aria-live="polite"
-              >
-                <span
-                  className="inline-block h-8 w-8 animate-spin rounded-full border-2 border-action border-t-transparent"
-                  aria-hidden="true"
-                />
-                <p className="text-sm font-medium">Analyzing your resume…</p>
-              </div>
-            ) : null}
-          </div>
-
-          {!isStreaming && result && atsScore !== null ? (
-            <div className="mt-10 space-y-10">
-              <div className="space-y-2 text-left">
-                <p className="text-base leading-relaxed text-slate-700">
-                  {contextualSentence(atsScore)}
-                </p>
-                {jobDescription ? (
-                  <p className="text-sm text-slate-500">
-                    Scored against the provided job description.
-                  </p>
-                ) : null}
-              </div>
-              <CriteriaBreakdown criteria={result.criteria} />
-              <StrengthsWeaknessesGrid
-                strengths={result.strengths}
-                weaknesses={result.weaknesses}
-              />
-              <SuggestionsPanel suggestions={result.suggestions} />
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-
-      <div className="pt-2">
-        <Link
-          href="/"
-          onClick={handleBack}
-          className="inline-flex items-center justify-center rounded-lg bg-action px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-action-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
-        >
-          Check another resume
+        <Link href="/" onClick={handleBack} className="button-secondary">
+          <span aria-hidden="true" className="text-base leading-none text-action">↗</span>
+          New review
         </Link>
       </div>
+
+      {session?.extractionWarnings?.length ? (
+        <section aria-labelledby="extraction-notes" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-950 sm:px-5">
+          <h2 id="extraction-notes" className="text-sm font-semibold">Original file extraction notes</h2>
+          <ul className="mt-1.5 list-disc space-y-1 pl-5 text-sm leading-relaxed">
+            {session.extractionWarnings.map((warning) => <li key={warning}>{warning}</li>)}
+          </ul>
+        </section>
+      ) : null}
+
+      {isAnalyzing ? (
+        <div className="surface flex min-h-52 flex-col items-center justify-center gap-3 px-6 py-10 text-center" role="status" aria-live="polite">
+          <span className="grid h-12 w-12 place-items-center rounded-xl bg-mist text-action" aria-hidden="true">
+            <span className="h-5 w-5 animate-spin rounded-full border-2 border-current border-t-transparent" />
+          </span>
+          <p className="text-sm font-semibold">{extractedText === undefined ? "Loading results…" : stage}</p>
+        </div>
+      ) : null}
+
+      {correction ? textEditor : null}
+
+      {error ? (
+        <div className="surface space-y-4 p-5 sm:p-6">
+          <ErrorBanner message={error} />
+          <button type="button" onClick={retryAnalysis} className="button-primary">Retry analysis</button>
+        </div>
+      ) : null}
+
+      {localReview ? (
+        <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] sm:items-start">
+          <ParseabilityScore score={localReview.parseability} />
+          <DocumentChecks checks={localReview.checks}>{textEditor}</DocumentChecks>
+        </div>
+      ) : null}
+
+      {result ? <AnalysisReport result={result}>{textEditor}</AnalysisReport> : null}
     </div>
   );
 }

@@ -1,0 +1,15 @@
+{
+  "hybrid": {
+    "native": ["Avery Example | Candidate Profile | Data Operations and Reporting", "Professional history and selected accomplishments"],
+    "scanned": ["Built the Orchard reporting dashboard with Python.", "Automated invoice validation for the Ridge program."]
+  },
+  "columns": {
+    "left": ["Experience", "Analyst at Orchard", "January 2020 to March 2022", "Built the operations dashboard."],
+    "right": ["Education", "BSc Statistics at Ridge University", "September 2015 to June 2019", "Coursework in data modelling."]
+  },
+  "profile": {
+    "resume": "Avery Example\navery@example.com\nAnalyst at Orchard\nJanuary 2020 to March 2022\nBuilt reporting dashboards in SQL for analysts.\nTools: SQL, JS, JavaScript\nBSc Statistics at Ridge University",
+    "job": "Required: SQL reporting.\nPreferred: JavaScript.\nRequired: Kubernetes administration.",
+    "expected": { "title": "Analyst", "employer": "Orchard", "skills": ["SQL", "JavaScript"], "score": 48, "statuses": ["demonstrated", "listed", "missing"] }
+  }
+}

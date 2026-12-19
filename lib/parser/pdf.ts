@@ -1,6 +1,9 @@
+import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { PDFParse } from "pdf-parse";
 import { CanvasFactory } from "pdf-parse/worker";
-import { recognizeImageTexts } from "./ocr";
+import { recognizeImageTexts, type RecognizedPage } from "./ocr";
+import type { Extraction } from "./extraction";
+import { inspectPdfLayout, type PageLayout, type RasterRegion } from "./pdf-layout";
 
 const MIN_TEXT_LENGTH = 40;
 /** A page this small is usually a header, page number, or failed extraction. */
@@ -95,56 +98,70 @@ function addUnplacedMergedRows(
   }
 }
 
-/** Prefer the richer extraction; use tables when plain text is sparse (common with table layouts). */
+/** Retain native text and recover table rows absent from that extraction. */
 function pickBestText(plain: string, tableText: string): string {
   if (!tableText) return plain;
   if (!plain) return tableText;
-  if (plain.length < MIN_TEXT_LENGTH) {
-    return tableText.length >= plain.length
-      ? tableText
-      : normalizeExtractedText(`${plain}\n\n${tableText}`);
-  }
-  return tableText.length > plain.length * 1.25 ? tableText : plain;
+  const compact = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const source = compact(plain);
+  const missingRows = tableText.split("\n").filter((line) => {
+    const normalized = compact(line);
+    return normalized.length >= 5 && !source.includes(normalized);
+  });
+  return normalizeExtractedText([plain, missingRows.join("\n")].filter(Boolean).join("\n\n"));
 }
 
-async function extractViaOcr(
-  parser: PDFParse,
-  pageNumbers: number[],
-): Promise<Map<number, string>> {
-  if (pageNumbers.length === 0) return new Map();
-
-  const screenshot = await parser.getScreenshot({
-    partial: pageNumbers,
-    scale: 2,
-    imageBuffer: true,
-    imageDataUrl: false,
-  });
-
-  const renderablePages = screenshot.pages.filter((page) => page.data?.length);
-  const recognized = await recognizeImageTexts(renderablePages.map((page) => page.data));
-  return new Map(
-    renderablePages.map((page, index) => [
-      page.pageNumber,
-      normalizeExtractedText(recognized[index] ?? ""),
-    ]),
-  );
+async function extractViaOcr(parser: PDFParse, targets: Map<number, RasterRegion[]>): Promise<Map<number, RecognizedPage[]>> {
+  if (!targets.size) return new Map();
+  const results = await parser.getScreenshot({ partial: [...targets.keys()], scale: 2, imageBuffer: true, imageDataUrl: false });
+  const images: Array<{ page: number; bytes: Uint8Array }> = [];
+  for (const page of results.pages) {
+    if (!page.data?.length) continue;
+    const regions = targets.get(page.pageNumber) ?? [];
+    if (!regions.length) {
+      images.push({ page: page.pageNumber, bytes: page.data });
+      continue;
+    }
+    const image = await loadImage(Buffer.from(page.data));
+    for (const region of regions.slice(0, 4)) {
+      const w = Math.ceil(region.width * page.scale);
+      const h = Math.ceil(region.height * page.scale);
+      const canvas = createCanvas(w, h);
+      canvas.getContext("2d").drawImage(image, region.x * page.scale, region.y * page.scale, w, h, 0, 0, w, h);
+      images.push({ page: page.pageNumber, bytes: canvas.toBuffer("image/png") });
+    }
+  }
+  const recognized = await recognizeImageTexts(images.map(({ bytes }) => bytes));
+  const byPage = new Map<number, RecognizedPage[]>();
+  for (const [index, image] of images.entries()) {
+    const result = recognized[index];
+    if (!result?.text) continue;
+    const page = byPage.get(image.page) ?? [];
+    page.push(result);
+    byPage.set(image.page, page);
+  }
+  return byPage;
 }
 
 function isUsableNativeText(text: string): boolean {
-  const chars = (text.match(/[A-Za-z0-9]/g) ?? []).length;
-  const words = text.match(/[A-Za-z0-9]+/g) ?? [];
-  return chars >= MIN_USABLE_PAGE_CHARS && words.length >= MIN_USABLE_PAGE_WORDS;
+  const chars = (text.match(/[\p{L}\p{N}]/gu) ?? []).length;
+  const words = text.match(/[\p{L}\p{N}]+/gu) ?? [];
+  return chars >= MIN_USABLE_PAGE_CHARS && (words.length >= MIN_USABLE_PAGE_WORDS || /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text));
 }
 
-function betterText(nativeText: string, ocrText: string): string {
-  if (!ocrText) return nativeText;
-  if (!nativeText) return ocrText;
-  const nativeScore = (nativeText.match(/[A-Za-z0-9]/g) ?? []).length;
-  const ocrScore = (ocrText.match(/[A-Za-z0-9]/g) ?? []).length;
-  return ocrScore > nativeScore ? ocrText : nativeText;
+function addDistinctLines(native: string, ocr: string): string {
+  const normalize = (line: string) => line.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const existing = new Set(native.split("\n").map(normalize));
+  const additions = ocr.split("\n").filter((line) => {
+    const key = normalize(line);
+    if (!key || existing.has(key)) return false;
+    existing.add(key);
+    return true;
+  });
+  return normalizeExtractedText([native, additions.join("\n")].filter(Boolean).join("\n\n"));
 }
 
-export async function parsePdf(buffer: Buffer): Promise<string> {
+export async function parsePdf(buffer: Buffer): Promise<Extraction> {
   // Copy bytes so the PDF.js worker transfer does not detach the original Buffer.
   const data = new Uint8Array(buffer);
 
@@ -152,10 +169,17 @@ export async function parsePdf(buffer: Buffer): Promise<string> {
     data,
     CanvasFactory,
     useSystemFonts: true,
+    isEvalSupported: false,
   });
 
   try {
+    const warnings: string[] = [];
+    const layout = await inspectPdfLayout(buffer).catch(() => {
+      warnings.push("Page layout details could not be checked. Review the extracted text for reading order or missing scanned regions.");
+      return new Map<number, PageLayout>();
+    });
     const textResult = await parser.getText({
+      parseHyperlinks: true,
       lineEnforce: true,
       cellSeparator: " | ",
       cellThreshold: 5,
@@ -185,23 +209,35 @@ export async function parsePdf(buffer: Buffer): Promise<string> {
     for (const pageNumber of pages) {
       const plain = pagePlainText.get(pageNumber) ?? "";
       const tableText = pageTableText.get(pageNumber) ?? "";
-      pageText.set(pageNumber, pickBestText(plain, tableText));
+      pageText.set(pageNumber, tableText ? pickBestText(plain, tableText) : layout.get(pageNumber)?.columnText ?? plain);
     }
 
-    // OCR is decided per page: short/sparse extraction is not evidence that
-    // the whole PDF is text-based. This also prevents a selectable header or
-    // page number from masking a scanned body below it.
-    const ocrCandidates = pages.filter((pageNumber) =>
-      !isUsableNativeText(pageText.get(pageNumber) ?? ""),
-    );
+    const targets = new Map<number, RasterRegion[]>();
+    for (const pageNumber of pages) {
+      const native = pageText.get(pageNumber) ?? "";
+      const raster = layout.get(pageNumber)?.raster ?? [];
+      if (!isUsableNativeText(native)) targets.set(pageNumber, []);
+      else if (raster.length) targets.set(pageNumber, raster);
+    }
+    const selected = new Map([...targets].slice(0, 12));
+    if (targets.size > selected.size) warnings.push("OCR processed the first 12 pages that needed it. Review later pages for missing scanned content.");
+    let ocrByPage = new Map<number, RecognizedPage[]>();
     try {
-      const ocrByPage = await extractViaOcr(parser, ocrCandidates);
-      for (const pageNumber of ocrCandidates) {
-        const nativeText = pageText.get(pageNumber) ?? "";
-        pageText.set(pageNumber, betterText(nativeText, ocrByPage.get(pageNumber) ?? ""));
-      }
+      ocrByPage = await extractViaOcr(parser, selected);
     } catch {
-      // Keep native text when rendering or OCR is unavailable.
+      // Individual page warnings below describe missing OCR.
+    }
+    for (const [pageNumber, regions] of selected) {
+      const native = pageText.get(pageNumber) ?? "";
+      const scans = ocrByPage.get(pageNumber) ?? [];
+      if (scans.length < (Math.min(regions.length, 4) || 1) || regions.length > 4) {
+        warnings.push(`OCR could not recover every scanned area on page ${pageNumber}. Check the original for missing text.`);
+      }
+      if (!scans.length) continue;
+      const ocr = scans.map((scan) => scan.text).join("\n\n");
+      pageText.set(pageNumber, addDistinctLines(native, ocr));
+      const terms = [...new Set(scans.flatMap((scan) => scan.uncertainTerms))].slice(0, 5);
+      if (terms.length) warnings.push(`OCR was uncertain about some text on page ${pageNumber}, including ${terms.map((term) => `“${term}”`).join(", ")}. Compare it with the original PDF.`);
     }
 
     const text = pages
@@ -214,7 +250,7 @@ export async function parsePdf(buffer: Buffer): Promise<string> {
       );
     }
 
-    return normalizeExtractedText(text);
+    return { text: normalizeExtractedText(text), warnings };
   } finally {
     await parser.destroy();
   }

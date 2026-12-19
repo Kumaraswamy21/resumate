@@ -1,44 +1,61 @@
 # Resumate
 
-ATS resume scoring for PDF and DOCX uploads. Extract text the way an applicant tracking system would, then get an AI compatibility score from 0–100.
+Résumé review for PDF, DOCX, ODT, RTF, TXT, PNG, and JPEG uploads with parseability, résumé quality, and optional job match estimates backed by excerpts.
 
-## Getting Started
+## Local development
 
-1. Copy environment variables:
+Use Node.js 24.13.0, as pinned in [`.node-version`](.node-version).
 
-```bash
+```sh
 cp .env.example .env.local
-```
-
-2. Set `GOOGLE_GENERATIVE_AI_API_KEY` in `.env.local` (get one from [Google AI Studio](https://aistudio.google.com/apikey)).
-
-3. Install and run:
-
-```bash
-npm install
+npm ci
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+Set `GOOGLE_GENERATIVE_AI_API_KEY` in `.env.local` before running an analysis. Open [localhost:3000](http://localhost:3000).
 
-## Stack
+## Production build
 
-- Next.js 14 App Router
-- TypeScript (strict)
-- Tailwind CSS
-- Zod
-- Vercel AI SDK (`ai`, `@ai-sdk/google`)
+```sh
+npm ci
+npm run build
+npm start
+```
 
-## Per-page OCR fallback
+The build produces a complete Node application in `.next/standalone/` with its static assets and traced parser dependencies. Run the same build on the OS and architecture you deploy to because PDF rendering uses native binaries. Start it from the project with `npm start`, or copy the standalone directory to the host and launch `node server.js` from that directory using Node 24. Set the runtime environment there, including the Gemini key and optional `AI_MODEL` and `AI_PROMPT_VERSION`. Set `PORT` and `HOSTNAME` for your hosting environment. Local `npm start` reads `.env.local` if present.
 
-PDF extraction is page-aware: sparse pages are rendered and OCR’d individually,
-while usable native text is retained on other pages. See the public case study
-in [`docs/per-page-ocr.md`](docs/per-page-ocr.md) and the sanitized fixture
-sources in [`fixtures/per-page-ocr/`](fixtures/per-page-ocr/).
+Run the standalone application as a single persistent Node process. Analysis jobs and extraction cache entries live in server memory for up to 15 minutes. A shared job store and worker are needed before serving analysis across multiple processes or serverless instances.
 
-## Scripts
+## Where to change the code
 
-- `npm run dev` — development server
-- `npm run build` — production build
-- `npm run type-check` — `tsc --noEmit`
-- `npm run lint` — ESLint
+| Area | Location |
+| --- | --- |
+| Upload and results screens | [`app/`](app/) and [`components/`](components/) |
+| Upload extraction and job endpoints | [`app/actions/`](app/actions/) and [`app/api/`](app/api/) |
+| Analysis, scoring, and result contract | [`lib/analysis/`](lib/analysis/) |
+| Released prompts and version selection | [`lib/analysis/prompts/`](lib/analysis/prompts/) |
+| Gemini configuration and date checks | [`lib/ai/`](lib/ai/) |
+| PDF, DOCX, and per-page OCR | [`lib/parser/`](lib/parser/) and [OCR case study](docs/per-page-ocr.md) and [extraction quality changes](docs/extraction-quality.md) |
+| Regression checks and sample inputs | [`scripts/`](scripts/) and [`fixtures/`](fixtures/) |
+
+## Agent and API integration
+
+See the [integration guide](docs/agent-integration.md), [OpenAPI description](public/openapi.json), and [repository agent instructions](AGENTS.md).
+
+## Golden parser and scoring checks
+
+Run `npm run test:golden` for deterministic extraction, field evidence, and requirement scoring checks. See the [gap closure and benchmark notes](docs/ats-quality.md).
+
+## Prompt versions
+
+[`v1.ts`](lib/analysis/prompts/v1.ts) preserves the existing analysis instructions. Each version owns its system instructions, input and retry messages, and model output schema. The [registry](lib/analysis/prompts/index.ts) defines the default and the available versions. Set `AI_PROMPT_VERSION` at runtime to select a release. See the [prompt quality guide](docs/prompt-quality.md) for the version history and comparison command. The API includes `promptVersion` in completed results, and job deduplication uses that version.
+
+For prompt changes, add a new version file and register it while keeping the released file intact. Evaluate the new version on a running instance before changing the default. Roll back by setting `AI_PROMPT_VERSION` to the previous release and restarting.
+
+```sh
+npm run test:scoring
+npm run evaluate -- --check-fixtures
+RESUMATE_EXPECT_PROMPT_VERSION=v1 npm run evaluate
+```
+
+The last command calls the running server at localhost:3000 and uses live Gemini requests. Override the server URL with `RESUMATE_BASE_URL`.

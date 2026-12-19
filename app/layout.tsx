@@ -1,17 +1,19 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import localFont from "next/font/local";
+import Link from "next/link";
 import "./globals.css";
 
-const inter = Inter({
-  subsets: ["latin"],
+const geist = localFont({
+  src: "./fonts/GeistVF.woff",
+  weight: "100 900",
   display: "swap",
-  variable: "--font-inter",
+  variable: "--font-geist",
 });
 
 export const metadata: Metadata = {
   title: "Resumate",
   description:
-    "Upload your resume and check how ATS-friendly it is before you apply.",
+    "Analyze a résumé document or scan and get evidence-backed feedback on parseability, resume quality, and job match.",
 };
 
 export default function RootLayout({
@@ -21,36 +23,28 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className={`${inter.variable} font-sans antialiased`}>
+      <body className={`${geist.variable} flex min-h-screen flex-col font-sans antialiased`}>
         <a href="#main-content" className="skip-link">
           Skip to main content
         </a>
 
-        <header className="border-b border-slate-200/80 bg-white/70 backdrop-blur-sm">
-          <div className="mx-auto flex w-full max-w-5xl items-center gap-3 px-4 py-4 sm:px-6">
-            <div
-              className="flex h-9 w-9 items-center justify-center rounded-lg bg-action text-sm font-bold text-white"
-              aria-hidden="true"
-            >
-              R
-            </div>
-            <div>
-              <p className="text-lg font-semibold tracking-tight text-slate-900">
-                Resumate
-              </p>
-              <p className="text-xs text-slate-500">ATS resume scoring</p>
-            </div>
+        <header className="border-b border-line bg-white">
+          <div className="page-frame flex h-[4.5rem] items-center">
+            <Link href="/" className="inline-flex items-center gap-3 rounded-lg text-[1.2rem] font-semibold tracking-[-0.045em] text-ink">
+              <span aria-hidden="true" className="brand-mark"><span /></span>
+              Resumate
+            </Link>
           </div>
         </header>
 
-        <main id="main-content" className="mx-auto w-full max-w-5xl px-4 py-10 sm:px-6 sm:py-14">
+        <main id="main-content" className="page-frame flex-1">
           {children}
         </main>
 
-        <footer className="border-t border-slate-200/80 bg-white/50">
-          <div className="mx-auto flex w-full max-w-5xl flex-col gap-1 px-4 py-6 text-sm text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-            <p>Resumate</p>
-            <p>Your file is processed in memory and never stored.</p>
+        <footer className="border-t border-line text-sm text-muted">
+          <div className="page-frame flex flex-col gap-1.5 py-5 sm:flex-row sm:items-center sm:justify-between">
+            <p className="font-medium text-ink">Resumate</p>
+            <p>Analysis jobs expire after 15 minutes.</p>
           </div>
         </footer>
       </body>

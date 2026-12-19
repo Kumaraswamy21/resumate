@@ -1,0 +1,2 @@
+export const MAX_RESUME_CHARS = 30_000;
+export const MAX_JOB_DESCRIPTION_CHARS = 8_000;

@@ -2,21 +2,31 @@
   "name": "resumate",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
+    "build": "next build && node scripts/prepare-standalone.mjs",
+    "start": "node --env-file-if-exists=.env.local .next/standalone/server.js",
     "lint": "next lint",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit",
+    "evaluate": "node scripts/evaluate.mjs",
+    "evaluate:prompts": "node --env-file-if-exists=.env.local scripts/compare-prompts.cjs",
+    "test:scoring": "node scripts/check-scoring.cjs",
+    "test:golden": "node scripts/check-golden.cjs"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.63",
     "@napi-rs/canvas": "^1.0.8",
     "@tesseract.js-data/eng": "^1.0.0",
+    "@xmldom/xmldom": "0.8.15",
     "ai": "^7.0.92",
+    "jszip": "3.10.1",
     "mammoth": "^1.12.2",
     "next": "14.2.35",
     "pdf-parse": "^2.4.5",
+    "pdfjs-dist": "5.4.296",
     "react": "^18",
     "react-dom": "^18",
     "tesseract.js": "^7.0.0",

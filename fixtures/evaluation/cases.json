@@ -1,0 +1,111 @@
+[
+  {
+    "id": "current-month-and-earlier-graduation",
+    "resumeText": "Asha Rao\nasha.rao@example.com | +91 98765 43210\n\nEducation\nIITKGP, B.Tech Computer Science, July 2026\n\nExperience\nSoftware Engineer, Acme, Jan 2026 - Present\nBuilt a TypeScript dashboard used by 40 analysts. Reduced report preparation time by 25% through automated data validation.\n\nSkills\nTypeScript, React, SQL",
+    "jobDescription": "Software Engineer. Required: TypeScript, React, SQL, data validation and reporting experience.",
+    "expected": {
+      "jobMatch": true,
+      "email": true,
+      "noFalseFuture": [
+        "July 2026"
+      ]
+    }
+  },
+  {
+    "id": "year-only-dates",
+    "resumeText": "Ravi Mehta\nravi@example.com | +91 91234 56789\n\nWork Experience\nBackend Developer, Delta, 2024 - 2026\nDesigned APIs in Java and PostgreSQL. Owned release monitoring and incident follow-up.\n\nEducation\nB.Sc. Computer Science, 2023\n\nSkills\nJava, PostgreSQL",
+    "expected": {
+      "jobMatch": false,
+      "email": true,
+      "noFalseFuture": [
+        "2026"
+      ]
+    }
+  },
+  {
+    "id": "missing-contact-and-future-graduation",
+    "resumeText": "Taylor Example\n\nEducation\nExpected graduation: May 2027, B.Sc. Mathematics\n\nProjects\nBuilt a Python data cleaning pipeline for a public dataset. Documented validation rules and test cases.\n\nSkills\nPython, data analysis",
+    "expected": {
+      "jobMatch": false,
+      "email": false,
+      "expectedFuture": "May 2027"
+    }
+  },
+  {
+    "id": "ocr-noise-and-missing-headings",
+    "resumeText": "S a m   C h e n\n sam.chen@example.com\n Exp erience\n Built da�a pipelines and cleaned corrupted exports for a research team.\n Ed ucation\n Degree in statistics, 2024",
+    "expected": {
+      "jobMatch": false,
+      "email": true,
+      "maxParseability": 75
+    }
+  },
+  {
+    "id": "career-gap-is-not-date-error",
+    "resumeText": "Mira Patel\nmira@example.com | +91 98765 43210\n\nExperience\nData Analyst, North, Jan 2020 - Dec 2021\nBuilt SQL reports and documented quality checks.\nData Analyst, South, Mar 2024 - Present\nAutomated monthly reconciliation and reduced manual review time by 20%.\n\nEducation\nB.Com, 2019\n\nSkills\nSQL, Excel",
+    "expected": {
+      "jobMatch": false,
+      "email": true,
+      "noFalseFuture": [
+        "Mar 2024"
+      ]
+    }
+  },
+  {
+    "id": "job-requirement-not-evidenced",
+    "resumeText": "Nikhil Shah\nnikhil@example.com\n\nExperience\nFrontend Developer, Beta, Feb 2024 - Present\nBuilt React interfaces and improved page load speed by 20%.\n\nEducation\nB.Tech, 2023\n\nSkills\nReact, CSS",
+    "jobDescription": "Backend Engineer. Required: Java, Spring Boot, PostgreSQL, distributed systems experience.",
+    "expected": {
+      "jobMatch": true,
+      "email": true
+    }
+  },
+  {
+    "id": "evidence-demonstrated",
+    "resumeText": "Avery Example\navery@example.com\n\nExperience\nBuilt a TypeScript dashboard that 40 analysts used weekly.\n\nSkills\nTypeScript, Kubernetes",
+    "jobDescription": "Required: build and maintain applications with TypeScript.",
+    "expected": {
+      "jobMatch": true,
+      "email": true,
+      "requirementEvidence": "demonstrated"
+    }
+  },
+  {
+    "id": "evidence-listed",
+    "resumeText": "Avery Example\navery@example.com\n\nExperience\nBuilt a TypeScript dashboard that 40 analysts used weekly.\n\nSkills\nTypeScript, Kubernetes",
+    "jobDescription": "Required: administer Kubernetes clusters in production.",
+    "expected": {
+      "jobMatch": true,
+      "email": true,
+      "requirementEvidence": "listed only"
+    }
+  },
+  {
+    "id": "evidence-absent",
+    "resumeText": "Avery Example\navery@example.com\n\nExperience\nBuilt a TypeScript dashboard that 40 analysts used weekly.\n\nSkills\nTypeScript, Kubernetes",
+    "jobDescription": "Required: administer PostgreSQL databases in production.",
+    "expected": {
+      "jobMatch": true,
+      "email": true,
+      "requirementEvidence": "absent"
+    }
+  },
+  {
+    "id": "scattered-skills-and-experience",
+    "resumeText": "Taylor Example\ntaylor@example.com\n\nWork Experience\nPython, SQL, Tableau\nAnalyst, Example Co, 2023 - Present\nBuilt SQL dashboards for monthly reporting.\n\nSkills\nTableau, Python\n\nEducation\nB.Sc. Statistics, 2022",
+    "expected": {
+      "jobMatch": false,
+      "email": true,
+      "organizationAdvice": true
+    }
+  },
+  {
+    "id": "clear-custom-headings",
+    "resumeText": "Taylor Example\ntaylor@example.com\n\nSelected Work\nAnalyst, Example Co, 2023 - Present\nBuilt SQL dashboards for monthly reporting.\n\nTools\nPython, SQL, Tableau\n\nAcademic Background\nB.Sc. Statistics, 2022",
+    "expected": {
+      "jobMatch": false,
+      "email": true,
+      "organizationAdvice": false
+    }
+  }
+]
