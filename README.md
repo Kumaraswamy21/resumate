@@ -24,14 +24,14 @@ npm start
 
 The build produces a complete Node application in `.next/standalone/` with its static assets and traced parser dependencies. Run the same build on the OS and architecture you deploy to because PDF rendering uses native binaries. Start it from the project with `npm start`, or copy the standalone directory to the host and launch `node server.js` from that directory using Node 24. Set the runtime environment there, including the Gemini key and optional `AI_MODEL` and `AI_PROMPT_VERSION`. Set `PORT` and `HOSTNAME` for your hosting environment. Local `npm start` reads `.env.local` if present.
 
-Run the standalone application as a single persistent Node process. Analysis jobs and extraction cache entries live in server memory for up to 15 minutes. A shared job store and worker are needed before serving analysis across multiple processes or serverless instances.
+The UI keeps extracted text only in the current tab's React memory and submits one synchronous request to `/api/analyze`. The application does not persist résumé text or results in browser storage, a server cache, or an application database. Reloading during a review returns to upload, where the file can be selected again. The same request flow works on Vercel/serverless hosts within the route's configured duration.
 
 ## Where to change the code
 
 | Area | Location |
 | --- | --- |
 | Upload and results screens | [`app/`](app/) and [`components/`](components/) |
-| Upload extraction and job endpoints | [`app/actions/`](app/actions/) and [`app/api/`](app/api/) |
+| Upload extraction and analysis endpoint | [`app/actions/`](app/actions/) and [`app/api/analyze/`](app/api/analyze/) |
 | Analysis, scoring, and result contract | [`lib/analysis/`](lib/analysis/) |
 | Released prompts and version selection | [`lib/analysis/prompts/`](lib/analysis/prompts/) |
 | Gemini configuration and date checks | [`lib/ai/`](lib/ai/) |
@@ -48,7 +48,7 @@ Run `npm run test:golden` for deterministic extraction, field evidence, and requ
 
 ## Prompt versions
 
-[`v1.ts`](lib/analysis/prompts/v1.ts) preserves the existing analysis instructions. Each version owns its system instructions, input and retry messages, and model output schema. The [registry](lib/analysis/prompts/index.ts) defines the default and the available versions. Set `AI_PROMPT_VERSION` at runtime to select a release. See the [prompt quality guide](docs/prompt-quality.md) for the version history and comparison command. The API includes `promptVersion` in completed results, and job deduplication uses that version.
+[`v1.ts`](lib/analysis/prompts/v1.ts) preserves the existing analysis instructions. Each version owns its system instructions, input and retry messages, and model output schema. The [registry](lib/analysis/prompts/index.ts) defines the default and the available versions. Set `AI_PROMPT_VERSION` at runtime to select a release. See the [prompt quality guide](docs/prompt-quality.md) for the version history and comparison command. The API includes `promptVersion` in completed results.
 
 For prompt changes, add a new version file and register it while keeping the released file intact. Evaluate the new version on a running instance before changing the default. Roll back by setting `AI_PROMPT_VERSION` to the previous release and restarting.
 

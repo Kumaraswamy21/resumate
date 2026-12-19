@@ -1,6 +1,6 @@
 "use server";
 
-import { extractCached } from "@/lib/parser/cache";
+import { extractDocument } from "@/lib/parser";
 import {
   inferUploadType, UploadSchema,
   type AllowedMimeType,
@@ -24,8 +24,7 @@ function wordCount(text: string): number {
 }
 
 /**
- * Parses a resume file server-side so the upload page can store
- * extractedText in sessionStorage before navigating to /result.
+ * Extracts resume text server-side for the current browser tab's analysis.
  */
 export async function extractResumeAction(
   formData: FormData,
@@ -53,7 +52,7 @@ export async function extractResumeAction(
   try {
     const buffer = Buffer.from(await file.arrayBuffer());
     const mimeType = parsed.data.mimeType as AllowedMimeType;
-    const { text: extractedText, warnings: extractionWarnings } = await extractCached(buffer, mimeType);
+    const { text: extractedText, warnings: extractionWarnings } = await extractDocument(buffer, mimeType);
 
     return {
       success: true,

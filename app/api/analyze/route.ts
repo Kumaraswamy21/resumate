@@ -2,7 +2,7 @@ import { analysisJson } from "@/lib/http/analysis-response";
 import { BodyTooLarge, MAX_ANALYSIS_FORM_BYTES, readBoundedBody } from "@/lib/http/bounded-body";
 import { analyzeResume } from "@/lib/analysis/engine";
 import { MAX_JOB_DESCRIPTION_CHARS, MAX_RESUME_CHARS } from "@/lib/analysis/limits";
-import { extractCached } from "@/lib/parser/cache";
+import { extractDocument } from "@/lib/parser";
 import { inferUploadType, UploadSchema, type AllowedMimeType } from "@/lib/validators/upload";
 
 export const runtime = "nodejs";
@@ -41,7 +41,7 @@ export async function POST(req: Request): Promise<Response> {
       return analysisJson({ error: parsed.error.issues[0]?.message ?? "Invalid resume file." }, 400);
     }
     try {
-      const extraction = await extractCached(Buffer.from(await resume.arrayBuffer()), parsed.data.mimeType as AllowedMimeType);
+      const extraction = await extractDocument(Buffer.from(await resume.arrayBuffer()), parsed.data.mimeType as AllowedMimeType);
       resumeText = extraction.text;
       extractionWarnings = extraction.warnings;
     } catch (error) {

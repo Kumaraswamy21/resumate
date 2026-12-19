@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import Link from "next/link";
+import { AnalysisSessionProvider } from "@/components/AnalysisSessionContext";
 import "./globals.css";
 
 const geist = localFont({
@@ -37,14 +38,16 @@ export default function RootLayout({
           </div>
         </header>
 
-        <main id="main-content" className="page-frame flex-1">
-          {children}
-        </main>
+        <AnalysisSessionProvider>
+          <main id="main-content" className="page-frame flex-1">
+            {children}
+          </main>
+        </AnalysisSessionProvider>
 
         <footer className="border-t border-line text-sm text-muted">
           <div className="page-frame flex flex-col gap-1.5 py-5 sm:flex-row sm:items-center sm:justify-between">
             <p className="font-medium text-ink">Resumate</p>
-            <p>Analysis jobs expire after 15 minutes.</p>
+            <p>Résumé text stays in this tab during your review.</p>
           </div>
         </footer>
       </body>

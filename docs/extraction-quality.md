@@ -14,4 +14,4 @@ The upload flow shows these notes on the results screen, above the analysis, and
 
 ## Verification
 
-Local checks exercise the upload action with the eight paired PDF and DOCX fixtures. They check page selection, six-heading detection in the complete fixtures, DOCX warnings and PDF guidance, and cached warnings. The fixtures contain personal details and are kept outside the app repository.
+Local checks exercise the upload action with the eight paired PDF and DOCX fixtures. They check page selection, six-heading detection in the complete fixtures, DOCX warnings, and PDF guidance. The fixtures contain personal details and are kept outside the app repository.

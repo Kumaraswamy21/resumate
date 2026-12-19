@@ -261,33 +261,17 @@ async function checkGeminiResponseHandling() {
   await checkV4OrganizationAdvice(analyzeResume);
 }
 
-async function checkAgentBoundaries() {
-  const { randomUUID } = require("node:crypto");
-  const { startJob } = require("../lib/analysis/jobs.ts");
+async function checkRequestBoundaries() {
   const { BodyTooLarge, readBoundedBody } = require("../lib/http/bounded-body.ts");
-  globalThis.fetch = async () => Response.json({ candidates: [{
-    finishReason: "STOP",
-    content: { role: "model", parts: [{ text: JSON.stringify(model) }] },
-  }] });
-  const first = startJob(resume);
-  const second = startJob(resume);
-  const key = randomUUID();
-  const retryable = startJob(resume, undefined, undefined, key);
-  assert.notEqual(first.id, second.id);
-  assert.notEqual(first.id, retryable.id);
-  assert.equal(startJob(resume, undefined, undefined, key).id, retryable.id);
   await assert.rejects(readBoundedBody(new Request("http://local.test", {
     method: "POST", body: "abcde",
   }), 4), BodyTooLarge);
   assert.deepEqual([...await readBoundedBody(new Request("http://local.test", {
     method: "POST", body: "abc",
   }), 4)], [97, 98, 99]);
-  // Let the synthetic jobs finish before restoring or replacing their provider.
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.ok([first, second, retryable].every((job) => job.status === "completed"));
 }
 
-checkGeminiResponseHandling().then(checkAgentBoundaries).then(() => {
+checkGeminiResponseHandling().then(checkRequestBoundaries).then(() => {
   console.log("Scoring, date, and Gemini response regression checks passed");
 }).catch((error) => {
   console.error(error);

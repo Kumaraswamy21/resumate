@@ -1,8 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useId, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useId, useState, useTransition, type FormEvent } from "react";
 import { extractResumeAction } from "@/app/actions/extract-resume";
+import { useAnalysisSession } from "@/components/AnalysisSessionContext";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { UploadZone } from "@/components/UploadZone";
 import { MAX_JOB_DESCRIPTION_CHARS } from "@/lib/analysis/limits";
@@ -15,6 +16,7 @@ const reportSections = [
 
 export default function HomePage() {
   const router = useRouter();
+  const { setSession } = useAnalysisSession();
   const jobDescriptionId = useId();
   const [file, setFile] = useState<File | null>(null);
   const [jobDescription, setJobDescription] = useState("");
@@ -22,6 +24,10 @@ export default function HomePage() {
   const [isNavigating, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const isBusy = isReading || isNavigating;
+
+  useEffect(() => {
+    setSession(null);
+  }, [setSession]);
 
   async function handleAnalyze(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -39,18 +45,11 @@ export default function HomePage() {
         return;
       }
 
-      try {
-        sessionStorage.setItem("ats_result", JSON.stringify({
-          extractedText: data.extractedText,
-          extractionWarnings: data.extractionWarnings,
-          jobDescription: jobDescription.trim() || undefined,
-        }));
-        sessionStorage.removeItem("analysis_job_id");
-      } catch {
-        setError("Couldn’t save this resume in your browser. Try a shorter file or check your browser’s storage settings.");
-        return;
-      }
-
+      setSession({
+        extractedText: data.extractedText,
+        extractionWarnings: data.extractionWarnings,
+        jobDescription: jobDescription.trim() || undefined,
+      });
       startTransition(() => router.push("/result"));
     } catch {
       setError("Couldn’t read the resume. Check your connection and try again.");

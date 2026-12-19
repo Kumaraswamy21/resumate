@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { useAnalysisSession } from "@/components/AnalysisSessionContext";
 import { AnalysisReport, DocumentChecks, ParseabilityScore } from "@/components/AnalysisReport";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { ResumeTextEditor } from "@/components/ResumeTextEditor";
@@ -10,43 +11,10 @@ import { currentDateYYYYMM } from "@/lib/ai/date-claims";
 import { MAX_RESUME_CHARS } from "@/lib/analysis/limits";
 import { AnalysisResultSchema, inspectResumeText, type AnalysisResult } from "@/lib/analysis/result";
 
-type StoredSessionPayload = {
-  extractedText: string;
-  jobDescription?: string;
-  extractionWarnings?: string[];
-};
-
-function readStoredSession(): StoredSessionPayload | null {
-  try {
-    const raw = sessionStorage.getItem("ats_result");
-    if (!raw) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object") return null;
-    const stored = parsed as Partial<StoredSessionPayload>;
-    if (typeof stored.extractedText !== "string") {
-      return null;
-    }
-    const jobDescription =
-      typeof stored.jobDescription === "string" &&
-      stored.jobDescription.trim().length > 0
-        ? stored.jobDescription.trim()
-        : undefined;
-    return {
-      extractedText: stored.extractedText,
-      jobDescription,
-      extractionWarnings: Array.isArray(stored.extractionWarnings)
-        ? stored.extractionWarnings.filter((warning) => typeof warning === "string")
-        : undefined,
-    };
-  } catch {
-    return null;
-  }
-}
-
 export default function ResultPage() {
   const router = useRouter();
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const [session, setSession] = useState<StoredSessionPayload | null>(null);
+  const { session, setSession } = useAnalysisSession();
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [stage, setStage] = useState("Preparing analysis…");
   const [error, setError] = useState<string | null>(null);
@@ -60,13 +28,10 @@ export default function ResultPage() {
   const isAnalyzing = !correction && !error && !result;
 
   useEffect(() => {
-    const stored = readStoredSession();
-    if (!stored) {
+    if (!session) {
       router.replace("/");
-      return;
     }
-    setSession(stored);
-  }, [router]);
+  }, [router, session]);
 
   useEffect(() => {
     if (extractedText === undefined || correction) return;
@@ -77,7 +42,6 @@ export default function ResultPage() {
 
     async function runAnalysis() {
       try {
-        sessionStorage.removeItem("analysis_job_id");
         setStage("Analyzing your résumé…");
         const formData = new FormData();
         formData.set("extractedText", resumeText);
@@ -103,7 +67,6 @@ export default function ResultPage() {
   }, [correction, extractedText, jobDescription, retryKey]);
 
   function prepareAnalysis() {
-    sessionStorage.removeItem("analysis_job_id");
     setStage("Preparing analysis…");
     setError(null);
     setResult(null);
@@ -116,15 +79,14 @@ export default function ResultPage() {
   }
 
   function analyzeUpdatedText(text: string) {
+    if (!session) return;
     const updatedSession = { ...session, extractedText: text };
-    sessionStorage.setItem("ats_result", JSON.stringify(updatedSession));
     prepareAnalysis();
     setSession(updatedSession);
   }
 
   function handleBack() {
-    sessionStorage.removeItem("ats_result");
-    sessionStorage.removeItem("analysis_job_id");
+    setSession(null);
   }
 
   const localReview = error && extractedText !== undefined
